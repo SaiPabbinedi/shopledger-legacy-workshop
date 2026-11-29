@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1080" viewBox="0 0 1440 1080" role="img" aria-labelledby="title description">
+  <title id="title">ShopLedger application architecture</title>
+  <desc id="description">A layered view of ShopLedger: browser UI and Express server, four API routers, library modules, configuration, JSON data, and a separate sequence of steps for placing an order.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8191a3"/></marker>
+    <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#087e8b"/></marker>
+    <style>
+      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#172b3a}
+      .title{font-size:32px;font-weight:740;letter-spacing:-.5px}.subtitle{font-size:15px;fill:#64778b}
+      .panel{fill:#f6f8fb;stroke:#dbe3eb;stroke-width:1.5}.panel-title{font-size:14px;font-weight:750;letter-spacing:1.5px;fill:#52687c}
+      .card{fill:#fff;stroke:#cbd6e0;stroke-width:1.5}.ui{fill:#f0f5ff;stroke:#adbfdf}.app{fill:#eaf6f3;stroke:#9bc8bb}.data{fill:#fff8eb;stroke:#e7cd99}
+      .heading{font-size:16px;font-weight:700}.body{font-size:13px;fill:#5c7185}.endpoint{font-size:12px;font-weight:600;fill:#087e8b}
+      .line{fill:none;stroke:#8191a3;stroke-width:2;marker-end:url(#arrow)}.flow{fill:none;stroke:#087e8b;stroke-width:3;marker-end:url(#flow-arrow)}
+      .step-number{font-size:12px;font-weight:800;fill:#087e8b}.step-title{font-size:14px;font-weight:700}.step-detail{font-size:12px;fill:#607487}
+    </style>
+  </defs>
+  <rect width="1440" height="1080" fill="#fff"/>
+  <text class="title" x="56" y="64">ShopLedger</text>
+  <text class="subtitle" x="56" y="92">Application architecture · Express server, browser UI, API routers, libraries, and JSON storage</text>
+
+  <!-- Application entry points -->
+  <rect class="panel" x="48" y="124" width="1344" height="198" rx="18"/>
+  <text class="panel-title" x="72" y="155">APPLICATION ENTRY POINTS</text>
+  <rect class="card ui" x="78" y="177" width="392" height="112" rx="13"/>
+  <text class="heading" x="102" y="210">Browser UI</text>
+  <text class="body" x="102" y="237">public/index.html · public/js/app.js</text>
+  <text class="body" x="102" y="261">public/css/style.css</text>
+  <path class="line" d="M470 233H570"/>
+  <text class="endpoint" x="488" y="219">HTTP requests</text>
+  <rect class="card app" x="570" y="177" width="378" height="112" rx="13"/>
+  <text class="heading" x="594" y="210">Express app · server.js</text>
+  <text class="body" x="594" y="237">Serves public/ and mounts /api routers</text>
+  <text class="body" x="594" y="261">Serves /orders/:id/invoice</text>
+  <path class="line" d="M948 233H1058"/>
+  <text class="endpoint" x="969" y="219">mounted routers</text>
+  <rect class="card" x="1058" y="177" width="300" height="112" rx="13"/>
+  <text class="heading" x="1082" y="210">API routers</text>
+  <text class="body" x="1082" y="237">Products · Orders · Customers</text>
+  <text class="body" x="1082" y="261">Reports · see routes below</text>
+
+  <!-- Router layer -->
+  <rect class="panel" x="48" y="350" width="452" height="400" rx="18"/>
+  <text class="panel-title" x="72" y="382">API ROUTERS · routes/</text>
+  <rect class="card" x="76" y="405" width="396" height="78" rx="11"/>
+  <text class="heading" x="98" y="434">orders.js</text>
+  <text class="endpoint" x="98" y="453">GET /orders · POST /orders</text>
+  <text class="endpoint" x="98" y="471">POST /orders/:id/cancel · POST /orders/:id/dispatch</text>
+  <rect class="card" x="76" y="489" width="396" height="62" rx="11"/>
+  <text class="heading" x="98" y="526">products.js</text>
+  <rect class="card" x="76" y="565" width="396" height="62" rx="11"/>
+  <text class="heading" x="98" y="602">customers.js</text>
+  <rect class="card" x="76" y="641" width="396" height="62" rx="11"/>
+  <text class="heading" x="98" y="678">reports.js</text>
+
+  <!-- Library layer, with filenames and their roles -->
+  <rect class="panel" x="524" y="350" width="592" height="400" rx="18"/>
+  <text class="panel-title" x="548" y="382">APPLICATION LOGIC · lib/</text>
+  <rect class="card" x="550" y="405" width="250" height="62" rx="11"/>
+  <text class="heading" x="570" y="432">orders.js</text>
+  <text class="body" x="570" y="452">create · look up · cancel orders</text>
+  <rect class="card" x="820" y="405" width="270" height="62" rx="11"/>
+  <text class="heading" x="840" y="432">inventory.js</text>
+  <text class="body" x="840" y="452">availability · reserve · release</text>
+  <rect class="card" x="550" y="481" width="250" height="62" rx="11"/>
+  <text class="heading" x="570" y="508">pricing.js</text>
+  <text class="body" x="570" y="528">line items · order totals</text>
+  <rect class="card" x="820" y="481" width="270" height="62" rx="11"/>
+  <text class="heading" x="840" y="508">tax.js</text>
+  <text class="body" x="840" y="528">GST rates · CGST / SGST</text>
+  <rect class="card" x="550" y="557" width="250" height="62" rx="11"/>
+  <text class="heading" x="570" y="584">coupons.js</text>
+  <text class="body" x="570" y="604">coupon rules · discounts</text>
+  <rect class="card" x="820" y="557" width="270" height="62" rx="11"/>
+  <text class="heading" x="840" y="584">ledger.js</text>
+  <text class="body" x="840" y="604">Khata balances · settlements</text>
+  <rect class="card" x="550" y="633" width="250" height="62" rx="11"/>
+  <text class="heading" x="570" y="660">invoice.js</text>
+  <text class="body" x="570" y="680">invoice figures · HTML invoice</text>
+  <rect class="card" x="820" y="633" width="270" height="62" rx="11"/>
+  <text class="heading" x="840" y="660">reports.js</text>
+  <text class="body" x="840" y="680">dashboard · GST reconciliation</text>
+  <text class="body" x="550" y="727">Also: dates.js · store.js</text>
+
+  <!-- Configuration and persisted state -->
+  <rect class="panel" x="1140" y="350" width="252" height="400" rx="18"/>
+  <text class="panel-title" x="1164" y="382">SETTINGS &amp; DATA</text>
+  <rect class="card data" x="1164" y="409" width="204" height="91" rx="11"/>
+  <text class="heading" x="1184" y="444">config.js</text>
+  <text class="body" x="1184" y="470">shop · tax · coupons</text>
+  <path class="line" d="M1266 500V558"/>
+  <text class="endpoint" x="1280" y="535">store reads/writes</text>
+  <rect class="card data" x="1164" y="558" width="204" height="91" rx="11"/>
+  <text class="heading" x="1184" y="593">data/db.json</text>
+  <text class="body" x="1184" y="619">products · orders · customers</text>
+  <text class="body" x="1164" y="680">store.js handles JSON file access</text>
+
+  <!-- Main layer relationship and direct invoice handler -->
+  <path class="line" d="M472 440H550"/>
+  <path class="line" d="M472 520H550"/>
+  <path class="line" d="M472 596H550"/>
+  <path class="line" d="M472 672H550"/>
+  <text class="body" x="500" y="734">server.js mounts these routers. Invoice route calls invoice.js.</text>
+
+  <!-- Order sequence -->
+  <rect class="panel" x="48" y="780" width="1344" height="246" rx="18"/>
+  <text class="panel-title" x="72" y="814">PLACE AN ORDER · POST /api/orders</text>
+  <path class="flow" d="M294 914H328"/>
+  <path class="flow" d="M548 914H582"/>
+  <path class="flow" d="M802 914H836"/>
+  <path class="flow" d="M1056 914H1090"/>
+
+  <rect class="card ui" x="78" y="850" width="216" height="128" rx="13"/>
+  <text class="step-number" x="98" y="877">01 · BROWSER</text>
+  <text class="step-title" x="98" y="908">Submit cart</text>
+  <text class="step-detail" x="98" y="933">public/js/app.js</text>
+  <text class="step-detail" x="98" y="954">sends order request</text>
+  <rect class="card" x="328" y="850" width="220" height="128" rx="13"/>
+  <text class="step-number" x="348" y="877">02 · ROUTE</text>
+  <text class="step-title" x="348" y="908">Validate request</text>
+  <text class="step-detail" x="348" y="933">routes/orders.js</text>
+  <text class="step-detail" x="348" y="954">resolve product records</text>
+  <rect class="card" x="582" y="850" width="220" height="128" rx="13"/>
+  <text class="step-number" x="602" y="877">03 · CALCULATE</text>
+  <text class="step-title" x="602" y="908">Check and price</text>
+  <text class="step-detail" x="602" y="933">inventory · coupons</text>
+  <text class="step-detail" x="602" y="954">pricing · tax · ledger*</text>
+  <rect class="card" x="836" y="850" width="220" height="128" rx="13"/>
+  <text class="step-number" x="856" y="877">04 · RECORD</text>
+  <text class="step-title" x="856" y="908">Update and save</text>
+  <text class="step-detail" x="856" y="933">orders.add · audit entry</text>
+  <text class="step-detail" x="856" y="954">store.write → db.json</text>
+  <rect class="card ui" x="1090" y="850" width="270" height="128" rx="13"/>
+  <text class="step-number" x="1110" y="877">05 · RESPONSE</text>
+  <text class="step-title" x="1110" y="908">Return created order</text>
+  <text class="step-detail" x="1110" y="933">HTTP 201 · order JSON</text>
+  <text class="step-detail" x="1110" y="954">UI refreshes displayed data</text>
+  <text class="body" x="78" y="1008">* ledger.js is called when the selected payment mode is khata.</text>
+</svg>
