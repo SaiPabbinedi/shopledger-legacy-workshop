@@ -622,6 +622,10 @@ body {
   text-decoration: none;
 }
 
+.btn[hidden] {
+  display: none;
+}
+
 .btn-primary {
   background: #2563eb;
   color: #ffffff;

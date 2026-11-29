@@ -20,12 +20,21 @@ function recordSettlement(req, res) {
   var db = store.read();
   var body = req.body || {};
   var idempotencyKey = req.get ? req.get('Idempotency-Key') : (req.headers && req.headers['idempotency-key']);
+  var mode = String(body.mode || 'upi');
+  var note = String(body.note || 'Khata settlement');
 
   if (idempotencyKey) {
     var existing = (db.settlements || []).find(function (settlement) {
       return settlement.idempotencyKey === idempotencyKey;
     });
-    if (existing) return res.status(200).json({ settlement: existing, customer: ledger.findCustomer(db, existing.customerId) });
+    if (existing) {
+      var payment = ledger.parseSettlementAmount(body.amount);
+      if (payment.ok && existing.amount === payment.amount && existing.customerId == req.params.id &&
+          existing.mode === mode && existing.note === note) {
+        return res.status(200).json({ settlement: existing, customer: ledger.findCustomer(db, existing.customerId) });
+      }
+      return res.status(409).json({ error: 'This payment key was already used. Check Recent Settlements before recording another payment.' });
+    }
   }
 
   // Pass amount directly from request payload
@@ -33,8 +42,8 @@ function recordSettlement(req, res) {
     db,
     req.params.id,
     body.amount,
-    body.mode || 'upi',
-    body.note || ''
+    mode,
+    note
   );
 
   if (!result.ok) {
@@ -45,7 +54,7 @@ function recordSettlement(req, res) {
   store.appendAudit(
     db,
     'KHATA_SETTLEMENT',
-    result.customer.name + ' settled ₹' + body.amount + ' via ' + (body.mode || 'upi').toUpperCase()
+    result.customer.name + ' settled ₹' + result.settlement.amount + ' via ' + mode.toUpperCase()
   );
   store.write(db);
 

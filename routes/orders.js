@@ -1,4 +1,5 @@
 var express = require('express');
+var crypto = require('node:crypto');
 var store = require('../lib/store');
 var inventory = require('../lib/inventory');
 var pricing = require('../lib/pricing');
@@ -35,22 +36,44 @@ function createOrder(req, res) {
   var body = req.body || {};
   var items = [];
   var idempotencyKey = req.get ? req.get('Idempotency-Key') : (req.headers && req.headers['idempotency-key']);
+  var rawCoupon = coupons.normalizeCode(body.coupon);
+  var paymentMode = String(body.paymentMode || 'cash').toLowerCase();
+  var status = body.status || 'completed';
+  var customerName = String(body.customer || '').trim() || 'Walk-in';
+  var customerId = body.customerId ? Number(body.customerId) : null;
+  var requestFingerprint;
 
   if (idempotencyKey) {
+    var intent = {
+      items: Array.isArray(body.items) && body.items.map(function (item) {
+        return item && [String(item.id), Number(item.qty)];
+      }),
+      coupon: rawCoupon,
+      paymentMode: paymentMode,
+      status: status,
+      customer: customerName,
+      customerId: customerId
+    };
+    requestFingerprint = crypto.createHash('sha256').update(JSON.stringify(intent)).digest('hex');
     var existing = db.orders.find(function (order) { return order.idempotencyKey === idempotencyKey; });
-    if (existing) return res.status(200).json(existing);
+    if (existing) {
+      if (existing.requestFingerprint === requestFingerprint) return res.status(200).json(existing);
+      return res.status(409).json({ error: 'This checkout key was already used. Check Order History before placing another order.' });
+    }
   }
 
-  if (!body.items || !body.items.length) {
+  if (!Array.isArray(body.items) || !body.items.length) {
     return res.status(400).json({ error: 'Pick at least one item to place an order' });
   }
 
   for (var i = 0; i < body.items.length; i++) {
-    var p = inventory.find(db.products, body.items[i].id);
+    var item = body.items[i];
+    if (!item) return res.status(400).json({ error: 'Order items must include a product and quantity' });
+    var p = inventory.find(db.products, item.id);
     if (!p) {
-      return res.status(400).json({ error: 'Unknown product ID ' + body.items[i].id });
+      return res.status(400).json({ error: 'Unknown product ID ' + item.id });
     }
-    var q = Number(body.items[i].qty);
+    var q = Number(item.qty);
     if (!Number.isSafeInteger(q) || q < 1) {
       return res.status(400).json({ error: 'Order quantities must be positive whole numbers' });
     }
@@ -73,7 +96,6 @@ function createOrder(req, res) {
   }
 
   var sub = pricing.subtotal(items);
-  var rawCoupon = coupons.normalizeCode(body.coupon);
   if (rawCoupon) {
     var checkCoupon = coupons.validate(rawCoupon, sub);
     if (!checkCoupon.valid) {
@@ -83,15 +105,19 @@ function createOrder(req, res) {
 
   var totals = pricing.computeTotals(items, rawCoupon);
   for (var lineIndex = 0; lineIndex < items.length; lineIndex++) {
-    items[lineIndex].gstRate = totals.lines[lineIndex].gstPercent;
+    var line = totals.lines[lineIndex];
+    items[lineIndex].gstRate = line.gstPercent;
+    items[lineIndex].billing = {
+      gstPercent: line.gstPercent,
+      gross: line.gross,
+      discount: line.discount,
+      taxable: line.taxable,
+      tax: line.tax
+    };
   }
-  var paymentMode = (body.paymentMode || 'cash').toLowerCase();
-  var status = body.status || 'completed';
   if (status !== 'completed' && status !== 'pending') {
     return res.status(400).json({ error: 'Initial order status must be completed or pending' });
   }
-  var customerName = (body.customer || '').trim() || 'Walk-in';
-  var customerId = body.customerId ? Number(body.customerId) : null;
 
   if (customerId) {
     var custObj = ledger.findCustomer(db, customerId);
@@ -118,6 +144,7 @@ function createOrder(req, res) {
     paymentMode: paymentMode,
     status: status,
     idempotencyKey: idempotencyKey,
+    requestFingerprint: requestFingerprint,
     items: items,
     coupon: rawCoupon,
     subtotal: totals.subtotal,

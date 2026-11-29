@@ -7,6 +7,8 @@ const inventory = require('../lib/inventory');
 const orders = require('../lib/orders');
 const ledger = require('../lib/ledger');
 const pricing = require('../lib/pricing');
+const config = require('../config');
+const invoice = require('../lib/invoice');
 const orderRouter = require('../routes/orders');
 const customerRouter = require('../routes/customers');
 const reportsRouter = require('../routes/reports');
@@ -138,8 +140,10 @@ test('repeated checkout with the same idempotency key creates one order and one 
     store.write = next => { db = structuredClone(next); };
     const handler = routeHandler(orderRouter, '/orders');
     const request = { body: { items: [{ id: 1, qty: 1 }] }, headers: { 'idempotency-key': 'same-checkout' } };
-    call(handler, request);
-    call(handler, request);
+    assert.equal(call(handler, request).statusCode, 201);
+    assert.equal(call(handler, request).statusCode, 200);
+    const changed = { ...request, body: { items: [{ id: 1, qty: 2 }] } };
+    assert.equal(call(handler, changed).statusCode, 409);
     assert.equal(db.orders.length, 1);
     assert.equal(db.products[0].stock, 9);
   });
@@ -160,6 +164,35 @@ test('checkout preserves an explicit GST rate and line discounts sum to the cart
   ], 'WELCOME');
   assert.equal(totals.discount, 5.01);
   assert.equal(totals.lines.reduce((sum, line) => sum + line.discount, 0), 5.01);
+});
+
+test('invoices retain the original fractional GST and coupon amounts after config changes', () => {
+  usingStore(baseDb({ products: [product({ gstRate: 0.01 })] }), () => {
+    const result = call(routeHandler(orderRouter, '/orders'), {
+      body: { items: [{ id: 1, qty: 1 }], coupon: 'WELCOME' }, headers: {}
+    });
+    assert.equal(result.body.tax, 0.95);
+    const original = config.coupons.WELCOME.value;
+    try {
+      config.coupons.WELCOME.value = 10;
+      const figures = invoice.computeInvoiceFigures(result.body);
+      assert.equal(figures.rows[0].gstPercent, 1);
+      assert.equal(figures.rows[0].lineTax, 0.95);
+      assert.equal(figures.discount, 5);
+      assert.equal(figures.total, 95.95);
+    } finally {
+      config.coupons.WELCOME.value = original;
+    }
+  });
+});
+
+test('coupon rounding distributes all paise without making a small line negative', () => {
+  const items = Array.from({ length: 10 }, (_, i) => ({ id: i, price: 0.09, qty: 1 }))
+    .concat({ id: 99, price: 0.01, qty: 1 });
+  const totals = pricing.computeTotals(items, 'WELCOME');
+  assert.equal(totals.discount, 0.05);
+  assert.equal(Math.round(totals.lines.reduce((sum, line) => sum + line.discount, 0) * 100), 5);
+  assert.ok(totals.lines.every(line => line.taxable >= 0 && line.discount <= line.gross));
 });
 
 test('cart preview rejects invalid quantities and unknown products like checkout', () => {
@@ -184,8 +217,10 @@ test('repeated customer settlement with the same key is recorded once', () => {
     store.write = next => { db = structuredClone(next); };
     const handler = routeHandler(customerRouter, '/customers/:id/settle');
     const request = { params: { id: '1' }, body: { amount: '50' }, headers: { 'idempotency-key': 'same-settlement' } };
-    call(handler, request);
-    call(handler, request);
+    assert.equal(call(handler, request).statusCode, 201);
+    assert.equal(call(handler, request).statusCode, 200);
+    assert.equal(call(handler, { ...request, body: { amount: '60' } }).statusCode, 409);
+    assert.equal(call(handler, { ...request, params: { id: '2' } }).statusCode, 409);
     assert.equal(db.settlements.length, 1);
     assert.equal(db.customers[0].totalSettled, 50);
   });

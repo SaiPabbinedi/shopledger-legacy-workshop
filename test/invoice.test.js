@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const invoice = require('../lib/invoice');
 const pricing = require('../lib/pricing');
+const config = require('../config');
 
 test('invoice matches checkout GST and totals for a mixed HSN order with a capped coupon', () => {
   const items = [{
@@ -108,4 +109,23 @@ test('invoice prints each line discount, taxable amount, and GST', () => {
   assert.match(html, /GST Amt/);
   assert.match(html, /Invoice Total/);
   assert.doesNotMatch(html, /Order Ledger recorded total/);
+});
+
+test('legacy invoice keeps the recorded GST and total if current rates change', () => {
+  const order = {
+    id: 1002, subtotal: 1020, discount: 102, tax: 45.9, total: 963.9, coupon: 'SAVE10',
+    items: [{ price: 640, qty: 1, hsn: '1006' }, { price: 190, qty: 2, hsn: '1512' }]
+  };
+  assert.equal(invoice.computeInvoiceFigures(order).rows[0].gstPercent, 5);
+  const originalRate = config.tax.hsnSlabs['1006'];
+  try {
+    config.tax.hsnSlabs['1006'] = 18;
+    const figures = invoice.computeInvoiceFigures(order);
+    assert.equal(figures.tax, 45.9);
+    assert.equal(figures.total, 963.9);
+    assert.equal(figures.rows[0].lineTax, null);
+    assert.match(invoice.render(order), /Original line discounts and GST were not saved/);
+  } finally {
+    config.tax.hsnSlabs['1006'] = originalRate;
+  }
 });
