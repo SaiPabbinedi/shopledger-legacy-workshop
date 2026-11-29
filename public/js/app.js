@@ -2,10 +2,16 @@ var allProducts = [];
 var cartQuantities = {}; // productId -> qty
 var activeCategory = 'all';
 var customersList = [];
+var previewRequestId = 0;
+var orderInFlight = false;
+var orderRequestKey = null;
+var settlementInFlight = false;
+var settlementRequestKey = null;
 
 function get(url, cb) {
   var x = new XMLHttpRequest();
   x.open('GET', url);
+  x.timeout = 15000;
   x.onload = function () {
     try {
       cb(JSON.parse(x.responseText), x.status);
@@ -13,13 +19,19 @@ function get(url, cb) {
       cb(null, x.status);
     }
   };
+  x.onerror = function () { cb(null, 0); };
+  x.ontimeout = function () { cb(null, 0); };
   x.send();
 }
 
-function post(url, data, cb) {
+function post(url, data, cb, headers) {
   var x = new XMLHttpRequest();
   x.open('POST', url);
+  x.timeout = 15000;
   x.setRequestHeader('Content-Type', 'application/json');
+  Object.keys(headers || {}).forEach(function (name) {
+    x.setRequestHeader(name, headers[name]);
+  });
   x.onload = function () {
     var parsed = {};
     try {
@@ -29,7 +41,13 @@ function post(url, data, cb) {
     }
     cb(x.status, parsed);
   };
+  x.onerror = function () { cb(0, { error: 'Network error. Check your connection and retry.' }); };
+  x.ontimeout = function () { cb(0, { error: 'Request timed out. Check your connection and retry.' }); };
   x.send(JSON.stringify(data));
+}
+
+function createRequestKey() {
+  return String(Date.now()) + '-' + String(Math.random()).slice(2);
 }
 
 function fmtMoney(n) {
@@ -161,6 +179,7 @@ function getSelectedCartItems() {
 }
 
 function updateCartPreview() {
+  var requestId = ++previewRequestId;
   var items = getSelectedCartItems();
   var countEl = document.getElementById('cart-count');
   var listEl = document.getElementById('cart-items-list');
@@ -196,6 +215,7 @@ function updateCartPreview() {
   listEl.innerHTML = miniHtml;
 
   post('/api/pricing/preview', { items: items, coupon: couponCode }, function (status, res) {
+    if (requestId !== previewRequestId) return;
     if (!res || !res.totals) return;
     var t = res.totals;
     document.getElementById('preview-subtotal').textContent = fmtMoney(t.subtotal);
@@ -271,8 +291,11 @@ function loadOrders() {
       }).join(', ');
 
       var st = o.status || 'completed';
-      var cancelBtn = st !== 'cancelled'
+      var cancelBtn = st === 'pending'
         ? ' <button type="button" class="btn btn-danger-outline" onclick="cancelOrder(' + o.id + ')">Cancel</button>'
+        : '';
+      var dispatchBtn = st === 'pending'
+        ? ' <button type="button" class="btn btn-secondary" onclick="dispatchOrder(' + o.id + ')">Mark Dispatched</button>'
         : '';
 
       html += '<tr>' +
@@ -289,7 +312,7 @@ function loadOrders() {
         '<td><span class="status-pill ' + st + '">' + st + '</span></td>' +
         '<td class="r" style="white-space:nowrap">' +
         '<a class="btn-link" href="/orders/' + o.id + '/invoice" target="_blank">Invoice &nearr;</a>' +
-        cancelBtn +
+        cancelBtn + dispatchBtn +
         '</td>' +
         '</tr>';
     }
@@ -315,6 +338,21 @@ window.cancelOrder = function (orderId) {
     } else {
       msgEl.className = 'err';
       msgEl.textContent = (res && res.error) ? res.error : 'Failed to cancel order';
+    }
+  });
+};
+
+window.dispatchOrder = function (orderId) {
+  var msgEl = document.getElementById('orders-action-msg');
+  post('/api/orders/' + orderId + '/dispatch', {}, function (status, res) {
+    if (status === 200) {
+      msgEl.className = 'ok';
+      msgEl.textContent = 'Order #' + orderId + ' has been marked as dispatched.';
+      loadOrders();
+      loadDashboardSummary();
+    } else {
+      msgEl.className = 'err';
+      msgEl.textContent = (res && res.error) ? res.error : 'Failed to dispatch order';
     }
   });
 };
@@ -499,6 +537,7 @@ document.getElementById('clear-cart').onclick = function () {
 };
 
 document.getElementById('place').onclick = function () {
+  if (orderInFlight) return;
   var items = getSelectedCartItems();
   var msg = document.getElementById('msg');
   if (!items.length) {
@@ -517,8 +556,14 @@ document.getElementById('place').onclick = function () {
     coupon: document.getElementById('coupon').value
   };
 
+  orderInFlight = true;
+  this.disabled = true;
+  if (!orderRequestKey) orderRequestKey = createRequestKey();
   post('/api/orders', payload, function (status, res) {
-    if (status === 201) {
+    orderInFlight = false;
+    document.getElementById('place').disabled = false;
+    if (status === 201 || status === 200) {
+      orderRequestKey = null;
       cartQuantities = {};
       msg.className = 'ok';
       msg.innerHTML = '<strong>Order #' + res.id + ' placed!</strong> Ledger Total: ' + fmtMoney(res.total) +
@@ -529,9 +574,9 @@ document.getElementById('place').onclick = function () {
       loadCustomersDropdown();
     } else {
       msg.className = 'err';
-      msg.innerHTML = (res && res.error) ? res.error : 'Order failed';
+      msg.textContent = (res && res.error) ? res.error : 'Order failed';
     }
-  });
+  }, { 'Idempotency-Key': orderRequestKey });
 };
 
 document.getElementById('btn-filter-orders').onclick = function () {
@@ -547,18 +592,25 @@ document.getElementById('btn-reset-orders').onclick = function () {
 };
 
 document.getElementById('btn-record-settlement').onclick = function () {
+  if (settlementInFlight) return;
   var custId = document.getElementById('settle-customer').value;
   var amount = document.getElementById('settle-amount').value; // string from input
   var mode = document.getElementById('settle-mode').value;
   var note = document.getElementById('settle-note').value;
   var khataMsg = document.getElementById('khata-msg');
 
+  settlementInFlight = true;
+  this.disabled = true;
+  if (!settlementRequestKey) settlementRequestKey = createRequestKey();
   post('/api/customers/' + custId + '/settle', {
     amount: amount,
     mode: mode,
     note: note
   }, function (status, res) {
-    if (status === 201) {
+    settlementInFlight = false;
+    document.getElementById('btn-record-settlement').disabled = false;
+    if (status === 201 || status === 200) {
+      settlementRequestKey = null;
       khataMsg.className = 'ok';
       khataMsg.textContent = 'Recorded settlement for ' + res.customer.name + '. Updated balance: ' + fmtMoney(res.customer.balance);
       document.getElementById('settle-amount').value = '';
@@ -569,7 +621,7 @@ document.getElementById('btn-record-settlement').onclick = function () {
       khataMsg.className = 'err';
       khataMsg.textContent = (res && res.error) ? res.error : 'Failed to record settlement';
     }
-  });
+  }, { 'Idempotency-Key': settlementRequestKey });
 };
 
 // Initial boot

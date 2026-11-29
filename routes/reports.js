@@ -28,7 +28,13 @@ router.post('/pricing/preview', function (req, res) {
   var rawItems = body.items || [];
   var resolved = [];
 
+  if (!Array.isArray(rawItems)) return res.status(400).json({ error: 'Items must be a list' });
+
   for (var i = 0; i < rawItems.length; i++) {
+    var quantity = Number(rawItems[i] && rawItems[i].qty);
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      return res.status(400).json({ error: 'Each item must have a positive whole-number quantity' });
+    }
     var p = null;
     for (var j = 0; j < db.products.length; j++) {
       if (db.products[j].id == rawItems[i].id) {
@@ -36,15 +42,16 @@ router.post('/pricing/preview', function (req, res) {
         break;
       }
     }
-    if (p && rawItems[i].qty > 0) {
-      resolved.push({
-        id: p.id,
-        name: p.name,
-        hsn: p.hsn,
-        price: p.price,
-        qty: Number(rawItems[i].qty)
-      });
-    }
+    if (!p) return res.status(400).json({ error: 'Product not found' });
+    var line = {
+      id: p.id,
+      name: p.name,
+      hsn: p.hsn,
+      price: p.price,
+      qty: quantity
+    };
+    if (typeof p.gstRate === 'number') line.gstRate = p.gstRate;
+    resolved.push(line);
   }
 
   var sub = pricing.subtotal(resolved);

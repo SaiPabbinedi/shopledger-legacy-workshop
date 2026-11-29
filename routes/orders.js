@@ -27,9 +27,19 @@ router.get('/orders/:id', function (req, res) {
 });
 
 router.post('/orders', function (req, res) {
+  return store.withLock(function () { return createOrder(req, res); });
+});
+
+function createOrder(req, res) {
   var db = store.read();
   var body = req.body || {};
   var items = [];
+  var idempotencyKey = req.get ? req.get('Idempotency-Key') : (req.headers && req.headers['idempotency-key']);
+
+  if (idempotencyKey) {
+    var existing = db.orders.find(function (order) { return order.idempotencyKey === idempotencyKey; });
+    if (existing) return res.status(200).json(existing);
+  }
 
   if (!body.items || !body.items.length) {
     return res.status(400).json({ error: 'Pick at least one item to place an order' });
@@ -40,8 +50,10 @@ router.post('/orders', function (req, res) {
     if (!p) {
       return res.status(400).json({ error: 'Unknown product ID ' + body.items[i].id });
     }
-    var q = parseInt(body.items[i].qty, 10);
-    if (!q || q < 1) q = 1;
+    var q = Number(body.items[i].qty);
+    if (!Number.isSafeInteger(q) || q < 1) {
+      return res.status(400).json({ error: 'Order quantities must be positive whole numbers' });
+    }
 
     // Note: hsn is stored on line items; tax slab is resolved via lib/tax.js
     items.push({
@@ -49,6 +61,7 @@ router.post('/orders', function (req, res) {
       sku: p.sku,
       name: p.name,
       hsn: p.hsn,
+      gstRate: p.gstRate,
       price: p.price,
       qty: q
     });
@@ -69,7 +82,14 @@ router.post('/orders', function (req, res) {
   }
 
   var totals = pricing.computeTotals(items, rawCoupon);
+  for (var lineIndex = 0; lineIndex < items.length; lineIndex++) {
+    items[lineIndex].gstRate = totals.lines[lineIndex].gstPercent;
+  }
   var paymentMode = (body.paymentMode || 'cash').toLowerCase();
+  var status = body.status || 'completed';
+  if (status !== 'completed' && status !== 'pending') {
+    return res.status(400).json({ error: 'Initial order status must be completed or pending' });
+  }
   var customerName = (body.customer || '').trim() || 'Walk-in';
   var customerId = body.customerId ? Number(body.customerId) : null;
 
@@ -96,7 +116,8 @@ router.post('/orders', function (req, res) {
     customer: customerName,
     customerId: customerId,
     paymentMode: paymentMode,
-    status: body.status || 'completed',
+    status: status,
+    idempotencyKey: idempotencyKey,
     items: items,
     coupon: rawCoupon,
     subtotal: totals.subtotal,
@@ -109,21 +130,29 @@ router.post('/orders', function (req, res) {
   store.write(db);
 
   res.status(201).json(order);
+}
+
+router.post('/orders/:id/dispatch', function (req, res) {
+  return store.withLock(function () {
+    var db = store.read();
+    var result = orders.dispatch(db, req.params.id);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    store.appendAudit(db, 'ORDER_DISPATCHED', 'Order #' + result.order.id + ' dispatched');
+    store.write(db);
+    return res.json(result.order);
+  });
 });
 
 router.post('/orders/:id/cancel', function (req, res) {
-  var db = store.read();
-  var reason = (req.body && req.body.reason) ? req.body.reason : 'Cancelled from order desk';
-  var result = orders.cancel(db, req.params.id, reason);
-
-  if (!result.ok) {
-    return res.status(400).json({ error: result.error });
-  }
-
-  store.appendAudit(db, 'ORDER_CANCELLED', 'Order #' + result.order.id + ' cancelled');
-  store.write(db);
-
-  res.json(result.order);
+  return store.withLock(function () {
+    var db = store.read();
+    var reason = (req.body && req.body.reason) ? req.body.reason : 'Cancelled from order desk';
+    var result = orders.cancel(db, req.params.id, reason);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    store.appendAudit(db, 'ORDER_CANCELLED', 'Order #' + result.order.id + ' cancelled');
+    store.write(db);
+    return res.json(result.order);
+  });
 });
 
 module.exports = router;

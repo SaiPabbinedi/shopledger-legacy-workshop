@@ -13,8 +13,20 @@ router.get('/customers', function (req, res) {
 });
 
 router.post('/customers/:id/settle', function (req, res) {
+  return store.withLock(function () { return recordSettlement(req, res); });
+});
+
+function recordSettlement(req, res) {
   var db = store.read();
   var body = req.body || {};
+  var idempotencyKey = req.get ? req.get('Idempotency-Key') : (req.headers && req.headers['idempotency-key']);
+
+  if (idempotencyKey) {
+    var existing = (db.settlements || []).find(function (settlement) {
+      return settlement.idempotencyKey === idempotencyKey;
+    });
+    if (existing) return res.status(200).json({ settlement: existing, customer: ledger.findCustomer(db, existing.customerId) });
+  }
 
   // Pass amount directly from request payload
   var result = ledger.recordSettlement(
@@ -28,6 +40,7 @@ router.post('/customers/:id/settle', function (req, res) {
   if (!result.ok) {
     return res.status(400).json({ error: result.error });
   }
+  result.settlement.idempotencyKey = idempotencyKey;
 
   store.appendAudit(
     db,
@@ -37,6 +50,6 @@ router.post('/customers/:id/settle', function (req, res) {
   store.write(db);
 
   res.status(201).json(result);
-});
+}
 
 module.exports = router;
